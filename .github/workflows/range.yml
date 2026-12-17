@@ -1,0 +1,27 @@
+name: טבלת מחירים לטווח תאריכים (ניסיון)
+# רץ רק כשמשנים את range-request.json (או בהפעלה ידנית). לא מתוזמן ולא מפעיל את עצמו מחדש.
+on:
+  push:
+    paths: [range-request.json]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: range, cancel-in-progress: true }
+jobs:
+  range:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install chromium
+      - name: חיפוש
+        run: node range.js range-request.json data/range/last.json
+      - name: שמירה
+        if: always()
+        run: |
+          git config user.name "flight-bot"; git config user.email "flight-bot@users.noreply.github.com"
+          git add data/range || true
+          git diff --cached --quiet || { git commit -q -m "טבלת מחירים לטווח (ניסיון)"; for i in 1 2 3; do git pull -q --rebase origin main && git push -q && break; sleep 5; done; }
