@@ -1,8 +1,6 @@
 name: טבלת מחירים לטווח תאריכים (ניסיון)
-# רץ רק כשמשנים את range-request.json (או בהפעלה ידנית). לא מתוזמן ולא מפעיל את עצמו מחדש.
+# רק בהפעלה ידנית מהדף של GitHub. לא מתוזמן ולא מפעיל את עצמו. (גוגל חוסם את השרתים של GitHub — החיפושים רצים במחשב הביתי, home/home.js)
 on:
-  push:
-    paths: [range-request.json]
   workflow_dispatch:
     inputs:
       debug:
