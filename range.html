@@ -58,7 +58,7 @@ const t24 = (s) => { const m = /(\d{1,2}):(\d\d)\s*([AP])M(\+1)?/.exec(s || '');
 function gUrl(o, b, from, to, pax) {
   const enc = new TextEncoder(), cat = (...a) => { const r = []; for (const x of a) r.push(...x); return r; };
   const f = (tag, buf) => cat([tag, buf.length], buf), s = (t) => [...enc.encode(t)];
-  const leg = (d, a, c) => f(0x1a, cat(f(0x12, s(d)), [0x28, 0], f(0x6a, f(0x12, s(a))), f(0x72, f(0x12, s(c)))));
+  const leg = (d, a, c) => f(0x1a, cat(f(0x12, s(d)), [0x28, 0], f(0x6a, cat([8, 1], f(0x12, s(a)))), f(0x72, cat([8, 1], f(0x12, s(c))))));
   const pb = [...Array(pax.adults || 1).fill(1), ...Array(pax.children || 0).fill(2), ...Array(pax.infants || 0).fill(4)];
   const bytes = cat(leg(o, from, to), leg(b, to, from), f(0x42, pb), [0x48, 1, 0x98, 1, 1]);
   return 'https://www.google.com/travel/flights/search?tfs=' + encodeURIComponent(btoa(String.fromCharCode(...bytes))) + '&hl=he&curr=ILS';

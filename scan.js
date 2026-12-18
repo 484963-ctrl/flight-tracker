@@ -28,15 +28,15 @@ const paxCount = (p) => p.adults + p.children + p.infants;
 function tfs(date, from, to, pax = { adults: 1, children: 0, infants: 0 }) {
   const s = (t) => Buffer.from(t, 'utf8');
   const field = (tag, buf) => Buffer.concat([Buffer.from([tag, buf.length]), buf]);
-  // 0x28 0x00 = רק טיסות ישירות
-  const inner = Buffer.concat([field(0x12, s(date)), Buffer.from([0x28, 0]), field(0x6a, field(0x12, s(from))), field(0x72, field(0x12, s(to)))]);
+  // 0x28 0x00 = רק טיסות ישירות; 08 01 לפני הקוד = "שדה תעופה" (בלי זה גוגל לא מזהה את השדה — מאז דצמבר 2026)
+  const inner = Buffer.concat([field(0x12, s(date)), Buffer.from([0x28, 0]), field(0x6a, Buffer.concat([Buffer.from([8, 1]), field(0x12, s(from))])), field(0x72, Buffer.concat([Buffer.from([8, 1]), field(0x12, s(to))]))]);
   return Buffer.concat([field(0x1a, inner), field(0x42, Buffer.from(paxBytes(pax))), Buffer.from([0x48, 1, 0x98, 1, 2])]).toString('base64');
 }
 // קישור לאנשים: הלוך-חזור, ישיר, בעברית
 function gfRound(o, b, from, to, pax = { adults: 1, children: 0, infants: 0 }) {
   const s = (t) => Buffer.from(t, 'utf8');
   const f = (tag, buf) => Buffer.concat([Buffer.from([tag, buf.length]), buf]);
-  const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, f(0x12, s(a))), f(0x72, f(0x12, s(c)))]));
+  const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, Buffer.concat([Buffer.from([8, 1]), f(0x12, s(a))])), f(0x72, Buffer.concat([Buffer.from([8, 1]), f(0x12, s(c))]))]));
   const tfs = Buffer.concat([leg(o, from, to), leg(b, to, from), f(0x42, Buffer.from(paxBytes(pax))), Buffer.from([0x48, 1, 0x98, 1, 1])]).toString('base64');
   return `https://www.google.com/travel/flights/search?tfs=${encodeURIComponent(tfs)}&hl=iw&gl=IL&curr=ILS`;
 }
@@ -156,7 +156,7 @@ const pick = (res, fn) => (res || []).find(fn) || null; // res ממוין לפי
 function tfsRT(o, b, from, to, pax) {
   const s = (t) => Buffer.from(t, 'utf8');
   const f = (tag, buf) => Buffer.concat([Buffer.from([tag, buf.length]), buf]);
-  const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, f(0x12, s(a))), f(0x72, f(0x12, s(c)))]));
+  const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, Buffer.concat([Buffer.from([8, 1]), f(0x12, s(a))])), f(0x72, Buffer.concat([Buffer.from([8, 1]), f(0x12, s(c))]))]));
   return Buffer.concat([leg(o, from, to), leg(b, to, from), f(0x42, Buffer.from(paxBytes(pax))), Buffer.from([0x48, 1, 0x98, 1, 1])]).toString('base64');
 }
 // מחכים שיהיו מחירים בדף ושמספרם יפסיק להשתנות

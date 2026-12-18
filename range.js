@@ -71,25 +71,17 @@ const nights = (o, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(o + '
   log('נשמר', OUT);
 })();
 
-// בדיקה: אילו קישורים לגוגל עובדים היום — שומר את הכתובת הסופית והטקסט של כל דף
+// בדיקה: האם החיפוש בגוגל עובד (כיוון אחד, הלוך-חזור, טבלת תאריכים) — לפי הפונקציות של הסורק
 async function debug() {
   const D = 'data/range/debug'; fs.mkdirSync(D, { recursive: true });
   const br = await L.chromium.launch({ channel: 'chromium' });
-  const ctx = await br.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
-  const U = {
-    oneway_aug: 'https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDgtMjIoAGoFEgNUTFZyBRIDWlJIQgIBAUgBmAEC&hl=en&curr=ILS',
-    oneway_jan: 'https://www.google.com/travel/flights/search?tfs=' + encodeURIComponent(Buffer.from('GhwSCjIwMjctMDEtMjAoAGoFEgNUTFZyBRIDWlJIQgIBAUgBmAEC', 'base64').toString('base64').replace('MjAyNy0wOC0yMg', 'MjAyNy0wMS0yMA')) + '&hl=en&curr=ILS',
-    q_rt: 'https://www.google.com/travel/flights?q=' + encodeURIComponent('Flights to ZRH from TLV on 2027-08-20 through 2027-09-01 nonstop') + '&hl=en&curr=ILS',
-    q_ow: 'https://www.google.com/travel/flights?q=' + encodeURIComponent('one way flights to ZRH from TLV on 2027-08-22') + '&hl=en&curr=ILS',
-    home: 'https://www.google.com/travel/flights?hl=en&curr=ILS',
-  };
-  for (const [n, url] of Object.entries(U)) {
-    const p = await ctx.newPage();
-    try { await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForTimeout(15000);
-      const t = await p.evaluate(() => document.body.innerText);
-      fs.writeFileSync(`${D}/${n}.txt`, url + '\n=> ' + p.url() + '\nprices: ' + ((t.match(/^₪[\d,]+$/gm) || []).length) + '\n\n' + t.slice(0, 2500));
-      console.log(n, p.url().slice(0, 120), (t.match(/^₪[\d,]+$/gm) || []).length);
-    } catch (e) { console.log(n, 'ERR', e.message); } finally { await p.close(); }
-  }
+  const ctx = await br.newContext({ locale: 'en-US' });
+  const px = { adults: 2, children: 4, infants: 0 }, out = [];
+  const g = await L.gridSearch(ctx, '2027-08-20', '2027-09-01', 'TLV', 'ZRH', px);
+  out.push('grid: ' + g.status + ' ' + (g.grid ? Object.keys(g.grid).length + ' ' + JSON.stringify(Object.entries(g.grid).slice(0, 5)) : ''));
+  const any = () => true;
+  const r = await L.rtSearch(ctx, '2027-08-22', '2027-09-02', 'TLV', 'ZRH', px, any, any);
+  out.push('rt: ' + r.status + ' ' + (r.price || '') + ' ' + r.log.join(' | '));
+  console.log(out.join('\n')); fs.writeFileSync(D + '/check.txt', out.join('\n'));
   await br.close();
 }
