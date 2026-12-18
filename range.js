@@ -71,28 +71,25 @@ const nights = (o, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(o + '
   log('נשמר', OUT);
 })();
 
-// בדיקה: מה גוגל מראה בדף (צילום מסך, הכפתורים והטקסט) — ל-2 מבוגרים ול-6 נוסעים
+// בדיקה: אילו קישורים לגוגל עובדים היום — שומר את הכתובת הסופית והטקסט של כל דף
 async function debug() {
   const D = 'data/range/debug'; fs.mkdirSync(D, { recursive: true });
   const br = await L.chromium.launch({ channel: 'chromium' });
   const ctx = await br.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
-  const tfsRT = (o, b, from, to, pax) => { const s = (t) => Buffer.from(t, 'utf8'); const f = (tag, buf) => Buffer.concat([Buffer.from([tag, buf.length]), buf]);
-    const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, f(0x12, s(a))), f(0x72, f(0x12, s(c)))]));
-    const pb = [...Array(pax.adults).fill(1), ...Array(pax.children).fill(2), ...Array(pax.infants).fill(4)];
-    return Buffer.concat([leg(o, from, to), leg(b, to, from), f(0x42, Buffer.from(pb)), Buffer.from([0x48, 1, 0x98, 1, 1])]).toString('base64'); };
-  for (const [n, pax] of [['a2', { adults: 2, children: 0, infants: 0 }], ['a2c4', { adults: 2, children: 4, infants: 0 }]]) {
+  const U = {
+    oneway_aug: 'https://www.google.com/travel/flights/search?tfs=GhwSCjIwMjctMDgtMjIoAGoFEgNUTFZyBRIDWlJIQgIBAUgBmAEC&hl=en&curr=ILS',
+    oneway_jan: 'https://www.google.com/travel/flights/search?tfs=' + encodeURIComponent(Buffer.from('GhwSCjIwMjctMDEtMjAoAGoFEgNUTFZyBRIDWlJIQgIBAUgBmAEC', 'base64').toString('base64').replace('MjAyNy0wOC0yMg', 'MjAyNy0wMS0yMA')) + '&hl=en&curr=ILS',
+    q_rt: 'https://www.google.com/travel/flights?q=' + encodeURIComponent('Flights to ZRH from TLV on 2027-08-20 through 2027-09-01 nonstop') + '&hl=en&curr=ILS',
+    q_ow: 'https://www.google.com/travel/flights?q=' + encodeURIComponent('one way flights to ZRH from TLV on 2027-08-22') + '&hl=en&curr=ILS',
+    home: 'https://www.google.com/travel/flights?hl=en&curr=ILS',
+  };
+  for (const [n, url] of Object.entries(U)) {
     const p = await ctx.newPage();
-    const url = `https://www.google.com/travel/flights/search?tfs=${encodeURIComponent(tfsRT('2027-08-20', '2027-09-01', 'TLV', 'ZRH', pax))}&hl=en&curr=ILS`;
-    await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForTimeout(15000);
-    await p.screenshot({ path: `${D}/${n}-1.png` });
-    const btns = await p.evaluate(() => [...document.querySelectorAll('button,[role=button]')].map((e) => (e.getAttribute('aria-label') || e.innerText || '').trim()).filter(Boolean).slice(0, 120));
-    fs.writeFileSync(`${D}/${n}.txt`, p.url() + '\n\n' + btns.join('\n') + '\n\n----\n' + (await p.evaluate(() => document.body.innerText)).slice(0, 6000));
-    const b = p.getByRole('button', { name: /Date grid/i });
-    console.log(n, 'Date grid buttons:', await b.count());
-    if (await b.count()) { await b.first().click(); await p.waitForTimeout(12000); await p.screenshot({ path: `${D}/${n}-2.png` });
-      const cells = await p.evaluate(() => [...document.querySelectorAll('[role=dialog] [role=button][aria-label]')].map((e) => e.getAttribute('aria-label')).slice(0, 60));
-      fs.appendFileSync(`${D}/${n}.txt`, '\n\n==== GRID CELLS\n' + cells.join('\n')); }
-    await p.close();
+    try { await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForTimeout(15000);
+      const t = await p.evaluate(() => document.body.innerText);
+      fs.writeFileSync(`${D}/${n}.txt`, url + '\n=> ' + p.url() + '\nprices: ' + ((t.match(/^₪[\d,]+$/gm) || []).length) + '\n\n' + t.slice(0, 2500));
+      console.log(n, p.url().slice(0, 120), (t.match(/^₪[\d,]+$/gm) || []).length);
+    } catch (e) { console.log(n, 'ERR', e.message); } finally { await p.close(); }
   }
   await br.close();
 }
