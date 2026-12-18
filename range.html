@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>טבלת מחירים לטווח תאריכים</title>
+<style>
+  :root { --bg:#f6f8fc; --ink:#1d2433; --mute:#6b7488; --line:#e3e8f2; --good:#1f9d55; --mid:#e8a317; --bad:#d64545; --acc:#2f6fed; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  h1 { font-size:22px; margin:4px 0 2px; }
+  .sub { color:var(--mute); font-size:14px; margin-bottom:14px; line-height:1.6; }
+  .chips span { display:inline-block; background:#fff; border:1px solid var(--line); border-radius:99px; padding:2px 10px; margin:2px; font-size:13px; }
+  .wrap { overflow-x:auto; background:#fff; border:1px solid var(--line); border-radius:14px; }
+  table { border-collapse:collapse; width:100%; min-width:640px; }
+  th, td { border-bottom:1px solid var(--line); padding:8px 6px; text-align:center; vertical-align:top; }
+  thead th { background:#fafbfe; font-size:14px; position:sticky; top:0; }
+  thead th small { display:block; color:var(--mute); font-weight:normal; font-size:12px; }
+  tbody th { text-align:right; white-space:nowrap; font-size:14px; background:#fafbfe; }
+  td { cursor:pointer; min-width:110px; }
+  td.none { color:#b6bccb; cursor:default; font-size:13px; }
+  .p { font-weight:700; font-size:16px; border-radius:8px; padding:2px 6px; display:inline-block; }
+  .pp { font-size:12px; color:var(--mute); }
+  .d { font-size:12px; color:var(--mute); }
+  .g { font-size:11px; color:#9aa2b4; margin-top:2px; }
+  .star { color:#e8a317; }
+  td.sel { outline:2px solid var(--acc); outline-offset:-2px; }
+  .det { background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-top:12px; line-height:1.7; }
+  .det a { color:var(--acc); }
+  .top { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; margin-top:14px; }
+  .top div { background:#fff; border:1px solid var(--line); border-radius:14px; padding:10px 12px; line-height:1.6; font-size:14px; }
+  .top b.big { font-size:20px; }
+  .legend { font-size:12px; color:var(--mute); margin:8px 2px; line-height:1.6; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="ttl">טבלת מחירים</h1>
+  <div class="sub" id="sub">טוען…</div>
+  <div class="wrap"><table id="tb"></table></div>
+  <div class="legend">כל משבצת = הלוך-חזור הכי זול שיוצא באותו שבוע, <b>שנבדק עם ההגדרות שלך</b> (חברה, שעות, שבת). המחיר הגדול — לכל הנוסעים, מתחתיו — לאדם.
+    המספר האפור הקטן = המחיר בטבלה של גוגל בלי ההגבלות (כשהוא זול יותר — יש טיסה זולה יותר שלא מתאימה להגדרות). לחיצה על משבצת — הפרטים והקישור לגוגל.</div>
+  <div class="det" id="det" hidden></div>
+  <h2 style="font-size:18px;margin:18px 0 0">⭐ 3 ההצעות הכי טובות</h2>
+  <div class="top" id="top"></div>
+</main>
+<script>
+const HE = { ZRH:'ציריך', MUC:'מינכן', SZG:'זלצבורג', VRN:'ורונה', MXP:'מילאנו', VCE:'ונציה', INN:'אינסברוק', BGY:'ברגמו', BSL:'באזל', STR:'שטוטגרט', BLQ:'בולוניה', VIE:'וינה', GVA:'ז׳נבה', FRA:'פרנקפורט' };
+const DAY = ['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'];
+const dd = (s) => { const d = new Date(s + 'T12:00:00Z'); return `${d.getUTCDate()}.${d.getUTCMonth() + 1}`; };
+const dw = (s) => 'יום ' + DAY[new Date(s + 'T12:00:00Z').getUTCDay()];
+const nights = (o, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(o + 'T12:00:00Z')) / 864e5);
+const fmt = (n) => '₪' + Math.round(n).toLocaleString('en-US');
+const hm = (sec) => { const m = Math.round(sec / 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+const t24 = (s) => { const m = /(\d{1,2}):(\d\d)\s*([AP])M(\+1)?/.exec(s || ''); if (!m) return s || ''; return `${(+m[1] % 12) + (m[3] === 'P' ? 12 : 0)}:${m[2]}${m[4] ? ' (+1)' : ''}`; };
+// קישור לגוגל: הלוך-חזור בתאריכים האלה (כמו tfsRT בסורק)
+function gUrl(o, b, from, to, pax) {
+  const enc = new TextEncoder(), cat = (...a) => { const r = []; for (const x of a) r.push(...x); return r; };
+  const f = (tag, buf) => cat([tag, buf.length], buf), s = (t) => [...enc.encode(t)];
+  const leg = (d, a, c) => f(0x1a, cat(f(0x12, s(d)), [0x28, 0], f(0x6a, f(0x12, s(a))), f(0x72, f(0x12, s(c)))));
+  const pb = [...Array(pax.adults || 1).fill(1), ...Array(pax.children || 0).fill(2), ...Array(pax.infants || 0).fill(4)];
+  const bytes = cat(leg(o, from, to), leg(b, to, from), f(0x42, pb), [0x48, 1, 0x98, 1, 1]);
+  return 'https://www.google.com/travel/flights/search?tfs=' + encodeURIComponent(btoa(String.fromCharCode(...bytes))) + '&hl=he&curr=ILS';
+}
+(async () => {
+  const J = await fetch('data/range/last.json?' + Date.now()).then((r) => r.json());
+  const T = J.trip, P = (T.pax.adults || 0) + (T.pax.children || 0) + (T.pax.infants || 0);
+  document.getElementById('ttl').textContent = '✈️ ' + (T.title || T.dest);
+  document.getElementById('sub').innerHTML = `<div class="chips"><span>📅 ${dd(T.from)} – ${dd(T.to)}</span><span>🌙 ${T.nMin}–${T.nMax} לילות</span><span>👥 ${P} נוסעים</span>`
+    + `<span>✈️ ${T.airlines && T.airlines.length ? T.airlines.join(', ') : 'כל החברות'} · ישיר</span>${T.noShabbat ? '<span>🕯️ בלי שבת</span>' : ''}</div>`
+    + `נבדק: ${new Date(J.at).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })} · ${Math.round(J.secs / 60)} דקות`;
+  const cities = T.cities, all = [];
+  for (const c of cities) for (const cell of J.res[c].cells || []) if (cell.v) all.push({ c, cell, price: cell.v.price });
+  const ps = all.map((x) => x.price).sort((a, b) => a - b), lo = ps[0], hi = ps[ps.length - 1];
+  const col = (p) => { const t = hi > lo ? (p - lo) / (hi - lo) : 0; const h = 130 - 130 * t; return `hsl(${h},70%,90%)`; };
+  let h = '<thead><tr><th>שבוע היציאה</th>' + cities.map((c) => `<th>${HE[c] || c} <small>${c}${T.drive && T.drive[c] ? ' · ' + hm(T.drive[c]) + ' שע׳ ליעד' : ''}</small></th>`).join('') + '</tr></thead><tbody>';
+  J.weeks.forEach(([a, z], i) => {
+    h += `<tr><th>${dd(a)} – ${dd(z)}</th>`;
+    for (const c of cities) {
+      const cell = (J.res[c].cells || [])[i];
+      if (!cell || !cell.v) {
+        const why = !J.res[c].cells ? '' : !cell || cell.gridMin == null ? 'אין טיסה ישירה' : 'אין טיסה שמתאימה להגדרות';
+        h += `<td class="none">${why}${cell && cell.gridMin != null ? `<div class="g">בלי הגבלות: ${fmt(cell.gridMin)}</div>` : ''}</td>`;
+        continue;
+      }
+      const v = cell.v, star = v.price === lo ? '<span class="star">⭐</span> ' : '';
+      h += `<td data-c="${c}" data-i="${i}"><span class="p" style="background:${col(v.price)}">${star}${fmt(v.price)}</span><div class="pp">${fmt(v.price / P)} לאדם</div>`
+        + `<div class="d">${dd(v.o)} – ${dd(v.b)} · ${nights(v.o, v.b)} לילות</div>`
+        + (cell.gridMin != null && cell.gridMin < v.price - 20 ? `<div class="g">בלי הגבלות: ${fmt(cell.gridMin)}</div>` : '') + '</td>';
+    }
+    h += '</tr>';
+  });
+  const tb = document.getElementById('tb'); tb.innerHTML = h + '</tbody>';
+  const show = (c, cell) => {
+    const v = cell.v, det = document.getElementById('det'); det.hidden = false;
+    det.innerHTML = `<b>${HE[c] || c} (${c})</b> · <b>${fmt(v.price)}</b> לכל הנוסעים · ${fmt(v.price / P)} לאדם<br>`
+      + `הלוך: ${dw(v.o)} ${dd(v.o)} · ${t24(v.out.dep)}–${t24(v.out.arr)} · ${v.out.air}<br>`
+      + `חזור: ${dw(v.b)} ${dd(v.b)} · ${t24(v.back.dep)}–${t24(v.back.arr)} · ${v.back.air}<br>`
+      + `${nights(v.o, v.b)} לילות · <a href="${gUrl(v.o, v.b, 'TLV', c, T.pax)}" target="_blank" rel="noopener">פתיחה בגוגל טיסות ←</a>`;
+  };
+  tb.onclick = (e) => { const td = e.target.closest('td[data-c]'); if (!td) return; tb.querySelectorAll('td.sel').forEach((x) => x.classList.remove('sel')); td.classList.add('sel'); show(td.dataset.c, J.res[td.dataset.c].cells[+td.dataset.i]); };
+  document.getElementById('top').innerHTML = all.sort((a, b) => a.price - b.price).slice(0, 3).map((x, k) => { const v = x.cell.v;
+    return `<div>${['🥇', '🥈', '🥉'][k]} <b>${HE[x.c] || x.c}</b> (${x.c})<br><b class="big">${fmt(v.price)}</b> · ${fmt(v.price / P)} לאדם<br>`
+      + `${dw(v.o)} ${dd(v.o)} ${t24(v.out.dep)} ← ${dw(v.b)} ${dd(v.b)} ${t24(v.back.dep)}<br>${nights(v.o, v.b)} לילות · <a href="${gUrl(v.o, v.b, 'TLV', x.c, T.pax)}" target="_blank" rel="noopener">בגוגל ←</a></div>`; }).join('') || '<div>לא נמצאה טיסה שמתאימה להגדרות.</div>';
+})().catch((e) => { document.getElementById('sub').textContent = 'עוד אין תוצאות (' + e.message + ')'; });
+</script>
+</body>
+</html>

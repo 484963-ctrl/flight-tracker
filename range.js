@@ -18,6 +18,7 @@ const nights = (o, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(o + '
   // מרכזי הטבלאות: כל 7 ימים, מתחילת הטווח (+3) ועד שאי אפשר לחזור בתוך הטווח
   const centers = [];
   for (let o = shift(T.from, 3); o <= shift(T.to, -T.nMin); o = shift(o, 7)) centers.push(o);
+  if (process.env.RANGE_DEBUG) return debug();
   const br = await L.chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chromium' });
   const res = {};
   const t0 = Date.now();
@@ -65,6 +66,33 @@ const nights = (o, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(o + '
     await ctx.close();
   }));
   await br.close();
+  fs.mkdirSync(require('path').dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify({ trip: T, weeks, res, at: new Date().toISOString(), secs: (Date.now() - t0) / 1000 }, null, 1));
   log('נשמר', OUT);
 })();
+
+// בדיקה: מה גוגל מראה בדף (צילום מסך, הכפתורים והטקסט) — ל-2 מבוגרים ול-6 נוסעים
+async function debug() {
+  const D = 'data/range/debug'; fs.mkdirSync(D, { recursive: true });
+  const br = await L.chromium.launch({ channel: 'chromium' });
+  const ctx = await br.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
+  const tfsRT = (o, b, from, to, pax) => { const s = (t) => Buffer.from(t, 'utf8'); const f = (tag, buf) => Buffer.concat([Buffer.from([tag, buf.length]), buf]);
+    const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, f(0x12, s(a))), f(0x72, f(0x12, s(c)))]));
+    const pb = [...Array(pax.adults).fill(1), ...Array(pax.children).fill(2), ...Array(pax.infants).fill(4)];
+    return Buffer.concat([leg(o, from, to), leg(b, to, from), f(0x42, Buffer.from(pb)), Buffer.from([0x48, 1, 0x98, 1, 1])]).toString('base64'); };
+  for (const [n, pax] of [['a2', { adults: 2, children: 0, infants: 0 }], ['a2c4', { adults: 2, children: 4, infants: 0 }]]) {
+    const p = await ctx.newPage();
+    const url = `https://www.google.com/travel/flights/search?tfs=${encodeURIComponent(tfsRT('2027-08-20', '2027-09-01', 'TLV', 'ZRH', pax))}&hl=en&curr=ILS`;
+    await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForTimeout(15000);
+    await p.screenshot({ path: `${D}/${n}-1.png` });
+    const btns = await p.evaluate(() => [...document.querySelectorAll('button,[role=button]')].map((e) => (e.getAttribute('aria-label') || e.innerText || '').trim()).filter(Boolean).slice(0, 120));
+    fs.writeFileSync(`${D}/${n}.txt`, p.url() + '\n\n' + btns.join('\n') + '\n\n----\n' + (await p.evaluate(() => document.body.innerText)).slice(0, 6000));
+    const b = p.getByRole('button', { name: /Date grid/i });
+    console.log(n, 'Date grid buttons:', await b.count());
+    if (await b.count()) { await b.first().click(); await p.waitForTimeout(12000); await p.screenshot({ path: `${D}/${n}-2.png` });
+      const cells = await p.evaluate(() => [...document.querySelectorAll('[role=dialog] [role=button][aria-label]')].map((e) => e.getAttribute('aria-label')).slice(0, 60));
+      fs.appendFileSync(`${D}/${n}.txt`, '\n\n==== GRID CELLS\n' + cells.join('\n')); }
+    await p.close();
+  }
+  await br.close();
+}
