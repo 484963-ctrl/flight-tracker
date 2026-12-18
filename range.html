@@ -39,8 +39,8 @@
   <h1 id="ttl">טבלת מחירים</h1>
   <div class="sub" id="sub">טוען…</div>
   <div class="wrap"><table id="tb"></table></div>
-  <div class="legend">כל משבצת = הלוך-חזור הכי זול שיוצא באותו שבוע, <b>שנבדק עם ההגדרות שלך</b> (חברה, שעות, שבת). המחיר הגדול — לכל הנוסעים, מתחתיו — לאדם.
-    המספר האפור הקטן = המחיר בטבלה של גוגל בלי ההגבלות (כשהוא זול יותר — יש טיסה זולה יותר שלא מתאימה להגדרות). לחיצה על משבצת — הפרטים והקישור לגוגל.</div>
+  <div class="legend">כל משבצת = הלוך-חזור הכי זול שיוצא באותו שבוע. <b>משבצת צבעונית</b> — נבדקה עד הסוף (חברה, ישיר, שעות ושבת), עם שעות הטיסות. <b>משבצת אפורה</b> — מחיר מלוח המחירים של גוגל (כבר עם החברה, ישיר והשעות), שבת עוד לא נבדקה.
+    המחיר הגדול — לכל הנוסעים, מתחתיו — לאדם. לחיצה על משבצת — הפרטים והקישור לגוגל.</div>
   <div class="det" id="det" hidden></div>
   <h2 style="font-size:18px;margin:18px 0 0">⭐ 3 ההצעות הכי טובות</h2>
   <div class="top" id="top"></div>
@@ -68,23 +68,22 @@ function gUrl(o, b, from, to, pax) {
   const id = new URLSearchParams(location.search).get('id');
   let J;
   if (id) {
-    const R = await fetch('https://opepjcatbfwtpymnnnvl.supabase.co/functions/v1/ft-home?act=get&id=' + encodeURIComponent(id)).then((r) => r.json());
+    const R = await fetch('https://opepjcatbfwtpymnnnvl.supabase.co/functions/v1/ft-range?act=get&id=' + encodeURIComponent(id)).then((r) => r.json());
+    if (R.error) throw new Error('החיפוש לא נמצא');
     if (R.status !== 'done') {
-      const seen = R.homeSeen ? (Date.now() - new Date(R.homeSeen)) / 60e3 : 1e9;
       document.getElementById('ttl').textContent = '✈️ ' + ((R.req && (R.req.title || R.req.dest)) || 'טבלת מחירים');
       document.getElementById('sub').innerHTML = R.status === 'failed' ? '⚠️ החיפוש לא הצליח: ' + (R.progress || '')
-        : (R.status === 'running' ? '⏳ מחפש עכשיו… ' + (R.progress || '') : '⏳ מחכה בתור')
-          + (seen > 2 ? '<br>🖥️ המחשב בבית לא מחובר כרגע — החיפוש יתחיל כשהוא יידלק.' : '') + '<br><small>הדף מתעדכן לבד.</small>';
-      if (R.status !== 'failed') setTimeout(() => location.reload(), 15000);
+        : '⏳ מחפש עכשיו… ' + (R.progress || '') + '<br><small>בדרך כלל 1–2 דקות. הדף מתעדכן לבד.</small>';
+      if (R.status !== 'failed') setTimeout(() => location.reload(), 8000);
       return;
     }
     J = R.result;
   } else J = await fetch('data/range/last.json?' + Date.now()).then((r) => r.json());
   const T = J.trip, P = (T.pax.adults || 0) + (T.pax.children || 0) + (T.pax.infants || 0);
   document.getElementById('ttl').textContent = '✈️ ' + (T.title || T.dest);
-  document.getElementById('sub').innerHTML = `<div class="chips"><span>📅 ${dd(T.from)} – ${dd(T.to)}</span><span>🌙 ${T.nMin}–${T.nMax} לילות</span><span>👥 ${P} נוסעים</span>`
+  document.getElementById('sub').innerHTML = `<div class="chips"><span>📅 ${dd(T.from)} – ${dd(T.to)}</span><span>🌙 ${T.nights ? T.nights.join(' / ') : T.nMin + '–' + T.nMax} לילות</span><span>👥 ${P} נוסעים</span>`
     + `<span>✈️ ${T.airlines && T.airlines.length ? T.airlines.join(', ') : 'כל החברות'} · ישיר</span>${T.noShabbat ? '<span>🕯️ בלי שבת</span>' : ''}</div>`
-    + `נבדק: ${new Date(J.at).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })} · ${Math.round(J.secs / 60)} דקות`;
+    + `נבדק: ${new Date(J.at).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' })} · ${J.secs < 90 ? J.secs + ' שניות' : Math.round(J.secs / 60) + ' דקות'}${J.searches ? ' · ' + J.searches + ' חיפושים' : ''}`;
   const cities = T.cities, all = [];
   for (const c of cities) for (const cell of J.res[c].cells || []) if (cell.v) all.push({ c, cell, price: cell.v.price });
   const ps = all.map((x) => x.price).sort((a, b) => a - b), lo = ps[0], hi = ps[ps.length - 1];
@@ -94,20 +93,30 @@ function gUrl(o, b, from, to, pax) {
     h += `<tr><th>${dd(a)} – ${dd(z)}</th>`;
     for (const c of cities) {
       const cell = (J.res[c].cells || [])[i];
+      if (cell && !cell.v && cell.est) {
+        const e = cell.est;
+        h += `<td data-c="${c}" data-i="${i}"><span class="p" style="background:#eef1f7">${fmt(e.price)}</span><div class="pp">${fmt(e.price / P)} לאדם</div>`
+          + `<div class="d">${dd(e.o)} – ${dd(e.b)} · ${nights(e.o, e.b)} לילות</div><div class="g">${cell.checked ? '✗ לא עבר את בדיקת השעות/השבת' : 'מהלוח · עוד לא נבדקו שבת ושעות'}</div></td>`;
+        continue;
+      }
       if (!cell || !cell.v) {
-        const why = !J.res[c].cells ? '' : !cell || cell.gridMin == null ? 'אין טיסה ישירה' : 'אין טיסה שמתאימה להגדרות';
+        const why = !J.res[c].cells ? '' : !cell || cell.gridMin == null ? 'אין טיסה מתאימה בשבוע הזה' : 'אין טיסה שמתאימה להגדרות';
         h += `<td class="none">${why}${cell && cell.gridMin != null ? `<div class="g">בלי הגבלות: ${fmt(cell.gridMin)}</div>` : ''}</td>`;
         continue;
       }
       const v = cell.v, star = v.price === lo ? '<span class="star">⭐</span> ' : '';
       h += `<td data-c="${c}" data-i="${i}"><span class="p" style="background:${col(v.price)}">${star}${fmt(v.price)}</span><div class="pp">${fmt(v.price / P)} לאדם</div>`
         + `<div class="d">${dd(v.o)} – ${dd(v.b)} · ${nights(v.o, v.b)} לילות</div>`
-        + (cell.gridMin != null && cell.gridMin < v.price - 20 ? `<div class="g">בלי הגבלות: ${fmt(cell.gridMin)}</div>` : '') + '</td>';
+        + (cell.gridMin != null && cell.gridMin < v.price - 20 ? `<div class="g">בלוח של גוגל: ${fmt(cell.gridMin)}</div>` : '') + '</td>';
     }
     h += '</tr>';
   });
   const tb = document.getElementById('tb'); tb.innerHTML = h + '</tbody>';
   const show = (c, cell) => {
+    if (!cell.v) { const e = cell.est, det = document.getElementById('det'); det.hidden = false;
+      det.innerHTML = `<b>${HE[c] || c} (${c})</b> · <b>${fmt(e.price)}</b> לכל הנוסעים · ${fmt(e.price / P)} לאדם<br>${dw(e.o)} ${dd(e.o)} ← ${dw(e.b)} ${dd(e.b)} · ${nights(e.o, e.b)} לילות<br>`
+        + `${cell.checked ? '✗ נבדק: אין בתאריכים האלה טיסה שמתאימה לשעות או לשבת.' : 'המחיר מלוח המחירים של גוגל (כבר עם החברה, ישיר והשעות). שבת והשעות המדויקות עוד לא נבדקו.'}<br>`
+        + `<a href="${gUrl(e.o, e.b, 'TLV', c, T.pax)}" target="_blank" rel="noopener">פתיחה בגוגל טיסות ←</a>`; return; }
     const v = cell.v, det = document.getElementById('det'); det.hidden = false;
     det.innerHTML = `<b>${HE[c] || c} (${c})</b> · <b>${fmt(v.price)}</b> לכל הנוסעים · ${fmt(v.price / P)} לאדם<br>`
       + `הלוך: ${dw(v.o)} ${dd(v.o)} · ${t24(v.out.dep)}–${t24(v.out.arr)} · ${v.out.air}<br>`

@@ -326,6 +326,33 @@ async function saveWatches(list) {
 
 let SET = {}, CH = {}, AIRP = {};
 let CFG = {}, W = [], L = {}, WH = {}, pending = 0, ovCity = null, confirmDel = null, editT = null;
+let rangeT = null, rangeQ = null;
+// טבלת מחירים לטווח (רק למנהל): חיפוש אחד בלחיצה, על השרת (SerpApi). שום דבר לא רץ לבד.
+function rangeForm(w) {
+  const o = winOf(w, 'out')[0].slice(0, 10) || w.out, b = winOf(w, 'back')[1].slice(0, 10) || w.back;
+  const n0 = w.nightsMin && w.nightsMax ? [...new Set([w.nightsMin, Math.round((w.nightsMin + w.nightsMax) / 2), w.nightsMax])] : [Math.round((Date.parse(w.back) - Date.parse(w.out)) / 864e5)];
+  const nc = citiesOfW(w).length;
+  return `<div class="form" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px">
+    <div style="font-weight:700">📊 טבלת מחירים לטווח</div>
+    <div class="opts" style="margin:0">עם ההגדרות של הטיול: ${nc} ${nc === 1 ? 'שדה' : 'שדות'}, הנוסעים, החברה, השעות והשבת. החיפוש רץ פעם אחת, רק עכשיו.</div>
+    <label>מתאריך (יציאה מוקדמת)<input type="date" id="rgFrom" value="${o}"></label>
+    <label>עד תאריך (חזרה אחרונה)<input type="date" id="rgTo" value="${b}"></label>
+    <label>כמה לילות (אפשר כמה, עם פסיק)<input type="text" id="rgN" inputmode="numeric" value="${n0.join(', ')}"></label>
+    <div class="opts" id="rgCost" style="margin:0"></div>
+    <div><button class="pri" data-rgo="${w.id}">🔎 לחפש עכשיו</button> <button data-rcancel>ביטול</button></div>
+    <div class="msg" id="rgMsg"></div></div>`;
+}
+async function rangeCall(act, body) {
+  const t = await token();
+  const r = await fetch(`${CFG.supabase.url}/functions/v1/ft-range?act=${act}`, { method: body ? 'POST' : 'GET', headers: { apikey: CFG.supabase.key, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'שגיאה ' + r.status);
+  return j;
+}
+function rangeCost(w) {
+  const ns = ($('#rgN').value.match(/\d+/g) || []).map(Number), nc = citiesOfW(w).length;
+  $('#rgCost').innerHTML = `ייקח עד ${nc * ns.length + 24} חיפושים` + (rangeQ && rangeQ.left != null ? ` · נשארו החודש <b>${rangeQ.left}</b> מתוך ${rangeQ.month || 250}` : '');
+}
 
 async function load() {
   [CFG, L, WH] = await Promise.all([getFile('config.json', {}), getFile('data/latest.json', {}), getFile('data/watch-history.json', {})]);
@@ -952,7 +979,9 @@ function card(w, can) {
       </div></details>
     ${can ? `<div class="tools">
       <button class="ghost" data-edit="${w.id}">✎ עריכה</button>
-      <button class="ghost" data-del="${w.id}">🗑 מחיקה</button></div>` : ''}
+      <button class="ghost" data-del="${w.id}">🗑 מחיקה</button>${ME && ME.admin ? `
+      <button class="ghost" data-range="${w.id}">📊 טבלת מחירים לטווח</button>` : ''}</div>` : ''}
+    ${rangeT === w.id ? rangeForm(w) : ''}
     ${editT === w.id ? `<div style="margin-top:10px">${tripForm('e', w)}
       <div class="form" style="margin-top:10px"><button class="pri" data-esave="${w.id}">שמירה</button><button data-ecancel>ביטול</button></div>
       <div class="msg err" id="eMsg"></div></div>` : ''}
@@ -986,6 +1015,23 @@ function bindCards() {
   });
   document.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => { editT = b.dataset.edit; confirmDel = null; render(); });
   document.querySelectorAll('[data-ecancel]').forEach((b) => b.onclick = () => { editT = null; render(); });
+  document.querySelectorAll('[data-range]').forEach((b) => b.onclick = async () => {
+    rangeT = rangeT === b.dataset.range ? null : b.dataset.range; editT = null; confirmDel = null; render();
+    if (rangeT) { const w = W.find((x) => x.id === rangeT); try { rangeQ = await rangeCall('quota'); } catch { rangeQ = null; } if ($('#rgN')) rangeCost(w); }
+  });
+  document.querySelectorAll('[data-rcancel]').forEach((b) => b.onclick = () => { rangeT = null; render(); });
+  if ($('#rgN')) { const w = W.find((x) => x.id === rangeT); rangeCost(w); $('#rgN').oninput = () => rangeCost(w); }
+  document.querySelectorAll('[data-rgo]').forEach((b) => b.onclick = async () => {
+    const nights = ($('#rgN').value.match(/\d+/g) || []).map(Number);
+    const win = window.open('about:blank', '_blank');
+    b.disabled = true; $('#rgMsg').className = 'msg'; $('#rgMsg').textContent = 'מתחיל…';
+    try {
+      const j = await rangeCall('start', { wid: b.dataset.rgo, from: $('#rgFrom').value, to: $('#rgTo').value, nights });
+      const url = 'range.html?id=' + j.id;
+      if (win) win.location = url;
+      $('#rgMsg').innerHTML = `✅ החיפוש התחיל (1–2 דקות). <a href="${url}" target="_blank">לדף התוצאות ←</a> · תקבל גם הודעה בוואטסאפ.`;
+    } catch (e) { if (win) win.close(); b.disabled = false; $('#rgMsg').className = 'msg err'; $('#rgMsg').textContent = e.message; }
+  });
   document.querySelectorAll('[data-esave]').forEach((b) => b.onclick = async () => {
     const t = readTrip('e'), err = checkTrip(t);
     if (err) return $('#eMsg').textContent = err;
@@ -1222,7 +1268,7 @@ load();
 let tick = 0;
 // טיול בלי מחיר (חדש או ששונה) — מרעננים כל 20 שניות עד שהמחיר מגיע; אחרת כל 5 דקות
 const waiting = () => W.some((w) => { const r = (L.watches || {})[w.id]; return !r || (r.price == null && !r.none); });
-setInterval(() => { tick++; if (editT) return; if (waiting() || tick % 15 === 0) load(); }, 20 * 1000);
+setInterval(() => { tick++; if (editT || rangeT) return; if (waiting() || tick % 15 === 0) load(); }, 20 * 1000);
 </script>
 </body>
 </html>
