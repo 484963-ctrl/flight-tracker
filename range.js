@@ -71,25 +71,30 @@ const nights = (o, b) => Math.round((new Date(b + 'T12:00:00Z') - new Date(o + '
   log('נשמר', OUT);
 })();
 
-// בדיקה: האם החיפוש בגוגל עובד (כיוון אחד, הלוך-חזור, טבלת תאריכים) — לפי הפונקציות של הסורק
+// בדיקה: חיפוש דרך הטופס בדף של גוגל (כמו אדם) — כדי לראות איזה קישור גוגל יוצר היום
 async function debug() {
   const D = 'data/range/debug'; fs.mkdirSync(D, { recursive: true });
   const br = await L.chromium.launch({ channel: 'chromium' });
-  const ctx = await br.newContext({ locale: 'en-US' });
-  const px = { adults: 2, children: 4, infants: 0 }, out = [];
-  const g = await L.gridSearch(ctx, '2027-08-20', '2027-09-01', 'TLV', 'ZRH', px);
-  out.push('grid: ' + g.status + ' ' + (g.grid ? Object.keys(g.grid).length + ' ' + JSON.stringify(Object.entries(g.grid).slice(0, 5)) : ''));
-  const any = () => true;
-  const r = await L.rtSearch(ctx, '2027-08-22', '2027-09-02', 'TLV', 'ZRH', px, any, any);
-  out.push('rt: ' + r.status + ' ' + (r.price || '') + ' ' + r.log.join(' | '));
-  for (const [n, pax] of [['a2', { adults: 2, children: 0, infants: 0 }], ['a2c4', px]]) {
-    const s = (t) => Buffer.from(t, 'utf8'), f = (tag, buf) => Buffer.concat([Buffer.from([tag, buf.length]), buf]), ap = (c) => Buffer.concat([Buffer.from([8, 1]), f(0x12, s(c))]);
-    const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, ap(a)), f(0x72, ap(c))]));
-    const pb = [...Array(pax.adults).fill(1), ...Array(pax.children).fill(2)];
-    const url = 'https://www.google.com/travel/flights/search?tfs=' + encodeURIComponent(Buffer.concat([leg('2027-08-22', 'TLV', 'ZRH'), leg('2027-09-02', 'ZRH', 'TLV'), f(0x42, Buffer.from(pb)), Buffer.from([0x48, 1, 0x98, 1, 1])]).toString('base64')) + '&hl=en&curr=ILS';
-    const p = await ctx.newPage(); await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForTimeout(20000);
-    out.push('==== ' + n + ' ' + url + '\n=> ' + p.url() + '\n' + (await p.evaluate(() => document.body.innerText)).slice(0, 3000)); await p.close();
-  }
-  console.log(out.join('\n').slice(0, 3000)); fs.writeFileSync(D + '/check.txt', out.join('\n'));
+  const ctx = await br.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
+  const p = await ctx.newPage(), out = [];
+  const step = async (n, fn) => { try { await fn(); out.push('ok ' + n); } catch (e) { out.push('ERR ' + n + ': ' + e.message.split('\n')[0]); } };
+  await p.goto('https://www.google.com/travel/flights?hl=en&curr=ILS', { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await p.waitForTimeout(5000);
+  const inputs = await p.evaluate(() => [...document.querySelectorAll('input')].map((e) => (e.getAttribute('aria-label') || '') + ' | ' + (e.getAttribute('placeholder') || '') + ' | ' + e.value));
+  out.push('inputs:\n' + inputs.join('\n'));
+  const place = async (label, code) => { const el = p.locator(`input[aria-label*="${label}"]`).first(); await el.click(); await p.waitForTimeout(800);
+    await p.keyboard.press('Control+A'); await p.keyboard.type(code, { delay: 80 }); await p.waitForTimeout(2500);
+    const opts = await p.evaluate(() => [...document.querySelectorAll('[role=option]')].slice(0, 5).map((e) => e.innerText.replace(/\s+/g, ' ')));
+    out.push(label + ' options: ' + opts.join(' || ')); await p.keyboard.press('Enter'); await p.waitForTimeout(1200); };
+  await step('from', () => place('Where from', 'TLV'));
+  await step('to', () => place('Where to', 'ZRH'));
+  await step('dates', async () => { const d = p.locator('input[aria-label*="Departure"]').first(); await d.click(); await p.waitForTimeout(800);
+    await p.keyboard.type('Aug 22, 2027', { delay: 60 }); await p.keyboard.press('Tab'); await p.waitForTimeout(500);
+    await p.keyboard.type('Sep 2, 2027', { delay: 60 }); await p.keyboard.press('Enter'); await p.waitForTimeout(1500);
+    const done = p.getByRole('button', { name: /^Done/ }); if (await done.count()) await done.last().click(); await p.waitForTimeout(800); });
+  await step('search', async () => { await p.getByRole('button', { name: /^Search/ }).first().click(); await p.waitForTimeout(15000); });
+  const t = await p.evaluate(() => document.body.innerText);
+  out.push('URL => ' + p.url(), 'prices: ' + (t.match(/^₪[\d,]+$/gm) || []).length, t.slice(0, 2500));
+  console.log(out.join('\n').slice(0, 4000)); fs.writeFileSync(D + '/check.txt', out.join('\n'));
   await br.close();
 }
