@@ -82,6 +82,14 @@ async function debug() {
   const any = () => true;
   const r = await L.rtSearch(ctx, '2027-08-22', '2027-09-02', 'TLV', 'ZRH', px, any, any);
   out.push('rt: ' + r.status + ' ' + (r.price || '') + ' ' + r.log.join(' | '));
-  console.log(out.join('\n')); fs.writeFileSync(D + '/check.txt', out.join('\n'));
+  for (const [n, pax] of [['a2', { adults: 2, children: 0, infants: 0 }], ['a2c4', px]]) {
+    const s = (t) => Buffer.from(t, 'utf8'), f = (tag, buf) => Buffer.concat([Buffer.from([tag, buf.length]), buf]), ap = (c) => Buffer.concat([Buffer.from([8, 1]), f(0x12, s(c))]);
+    const leg = (d, a, c) => f(0x1a, Buffer.concat([f(0x12, s(d)), Buffer.from([0x28, 0]), f(0x6a, ap(a)), f(0x72, ap(c))]));
+    const pb = [...Array(pax.adults).fill(1), ...Array(pax.children).fill(2)];
+    const url = 'https://www.google.com/travel/flights/search?tfs=' + encodeURIComponent(Buffer.concat([leg('2027-08-22', 'TLV', 'ZRH'), leg('2027-09-02', 'ZRH', 'TLV'), f(0x42, Buffer.from(pb)), Buffer.from([0x48, 1, 0x98, 1, 1])]).toString('base64')) + '&hl=en&curr=ILS';
+    const p = await ctx.newPage(); await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await p.waitForTimeout(20000);
+    out.push('==== ' + n + ' ' + url + '\n=> ' + p.url() + '\n' + (await p.evaluate(() => document.body.innerText)).slice(0, 3000)); await p.close();
+  }
+  console.log(out.join('\n').slice(0, 3000)); fs.writeFileSync(D + '/check.txt', out.join('\n'));
   await br.close();
 }
